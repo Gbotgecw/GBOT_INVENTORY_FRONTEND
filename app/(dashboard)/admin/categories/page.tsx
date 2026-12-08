@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { FolderTree, Plus, Edit2, Trash2, Check, X } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -21,21 +21,23 @@ export default function AdminCategoriesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
 
-  const fetchCategories = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const data = await categoriesApi.listCategories();
-      if (data) setCategories(data);
-    } catch {
-      // Fallback
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    fetchCategories();
-  }, [fetchCategories]);
+    let isActive = true;
+    categoriesApi.listCategories()
+      .then((data) => {
+        if (isActive) setCategories(data ?? []);
+      })
+      .catch((err: unknown) => {
+        if (isActive) toast.error(err instanceof Error ? err.message : 'Could not load categories.');
+      })
+      .finally(() => {
+        if (isActive) setIsLoading(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [toast]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,8 +49,8 @@ export default function AdminCategoriesPage() {
       setCategories((prev) => [...prev, created]);
       setNewCatName('');
       toast.success(`Category "${created.name}" created!`);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to create category.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create category.');
     } finally {
       setIsCreating(false);
     }
@@ -61,8 +63,8 @@ export default function AdminCategoriesPage() {
       setCategories((prev) => prev.map((c) => (c.id === id ? updated : c)));
       setEditingId(null);
       toast.success('Category updated');
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to update category');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update category');
     }
   };
 
@@ -75,8 +77,8 @@ export default function AdminCategoriesPage() {
       await categoriesApi.deleteCategory(id);
       setCategories((prev) => prev.filter((c) => c.id !== id));
       toast.success(`Category "${name}" deleted.`);
-    } catch (err: any) {
-      toast.error(err.message || 'Cannot delete category with associated components.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Cannot delete category with associated components.');
     }
   };
 

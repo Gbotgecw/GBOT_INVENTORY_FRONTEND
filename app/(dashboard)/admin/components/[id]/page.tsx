@@ -4,21 +4,17 @@ import React, { use, useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
-  Package,
   Barcode,
-  Boxes,
   Plus,
   Trash2,
   Scan,
   Save,
-  CheckCircle2,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
 import { Input } from '@/src/components/ui/Input';
 import { Select } from '@/src/components/ui/Select';
 import { Badge } from '@/src/components/ui/Badge';
-import { ConditionBadge } from '@/src/components/common/ConditionBadge';
 import { BarcodeScanner } from '@/src/components/common/BarcodeScanner';
 import { Skeleton } from '@/src/components/ui/Skeleton';
 import { componentsApi } from '@/src/api/components.api';
@@ -78,8 +74,8 @@ export default function AdminComponentStockPage({
             });
           }
         }
-      } catch (err: any) {
-        toast.error(err.message || 'Failed to load component details');
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Failed to load component details');
       } finally {
         setIsLoading(false);
       }
@@ -104,8 +100,8 @@ export default function AdminComponentStockPage({
       setInstances((prev) => [...prev, created]);
       setNewStickerCode('');
       toast.success(`Registered sticker instance "${created.stickerCode}"`);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to register sticker instance.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to register sticker instance.');
     } finally {
       setIsAddingInstance(false);
     }
@@ -118,8 +114,8 @@ export default function AdminComponentStockPage({
         prev.map((i) => (i.id === instanceId ? { ...i, conditionStatus: condition } : i))
       );
       toast.success('Condition status updated');
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to update condition');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update condition');
     }
   };
 
@@ -129,8 +125,8 @@ export default function AdminComponentStockPage({
       await componentsApi.deleteInstance(id, instanceId);
       setInstances((prev) => prev.filter((i) => i.id !== instanceId));
       toast.success(`Removed instance ${stickerCode}`);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to delete instance');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete instance');
     }
   };
 
@@ -145,8 +141,8 @@ export default function AdminComponentStockPage({
       });
       setInventory(updated);
       toast.success('Stock numbers successfully updated');
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to update stock');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update stock');
     } finally {
       setIsSavingInventory(false);
     }

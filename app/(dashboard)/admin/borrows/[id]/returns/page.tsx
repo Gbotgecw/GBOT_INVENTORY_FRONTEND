@@ -5,9 +5,6 @@ import Link from 'next/link';
 import {
   ArrowLeft,
   RotateCcw,
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
   Package,
   Barcode,
 } from 'lucide-react';
@@ -45,33 +42,51 @@ export default function ProcessReturnPage({
   const [selectedItem, setSelectedItem] = useState<BorrowItemDTO | null>(null);
   const [returnType, setReturnType] = useState<ReturnType>('returned');
   const [returnQty, setReturnQty] = useState<number>(1);
+  const [selectedRemainingQuantity, setSelectedRemainingQuantity] = useState<number>(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const loadData = async () => {
-    setIsLoading(true);
-    try {
-      const [borrowData, returnsData] = await Promise.allSettled([
-        borrowsApi.getBorrow(id),
-        borrowsApi.listReturns(id),
-      ]);
-
-      if (borrowData.status === 'fulfilled') setBorrow(borrowData.value);
-      if (returnsData.status === 'fulfilled') setReturns(returnsData.value);
-    } catch {
-      // Fallback
-    } finally {
-      setIsLoading(false);
-    }
+  const getRemainingQuantity = (item: BorrowItemDTO) => {
+    const returned = returns
+      .filter((returnItem) => returnItem.borrowItemId === item.id)
+      .reduce((total, returnItem) => total + returnItem.quantity, 0);
+    return Math.max(0, item.quantity - returned);
   };
 
   useEffect(() => {
-    loadData();
+    let isActive = true;
+    Promise.allSettled([borrowsApi.getBorrow(id), borrowsApi.listReturns(id)])
+      .then(([borrowData, returnsData]) => {
+        if (!isActive) return;
+        if (borrowData.status === 'fulfilled') setBorrow(borrowData.value);
+        if (returnsData.status === 'fulfilled') setReturns(returnsData.value);
+      })
+      .finally(() => {
+        if (isActive) setIsLoading(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
   }, [id]);
 
+  const refreshData = async () => {
+    setIsLoading(true);
+    const [borrowData, returnsData] = await Promise.allSettled([
+      borrowsApi.getBorrow(id),
+      borrowsApi.listReturns(id),
+    ]);
+    if (borrowData.status === 'fulfilled') setBorrow(borrowData.value);
+    if (returnsData.status === 'fulfilled') setReturns(returnsData.value);
+    setIsLoading(false);
+  };
+
   const handleOpenReturnModal = (item: BorrowItemDTO) => {
+    const remaining = getRemainingQuantity(item);
+    if (remaining === 0) return;
     setSelectedItem(item);
     setReturnType('returned');
-    setReturnQty(item.quantity);
+    setSelectedRemainingQuantity(remaining);
+    setReturnQty(remaining);
   };
 
   const handleSubmitReturn = async (e: React.FormEvent) => {
@@ -95,7 +110,7 @@ export default function ProcessReturnPage({
       );
 
       setSelectedItem(null);
-      await loadData();
+      await refreshData();
     } catch (err) {
       if (err instanceof ApiError) {
         toast.error(err.message || 'Failed to process return.');
@@ -178,15 +193,17 @@ export default function ProcessReturnPage({
                     Qty: {item.quantity}
                   </Badge>
 
-                  {borrow.borrowStatus !== 'fully_returned' && (
+                  {getRemainingQuantity(item) > 0 ? (
                     <Button
                       size="sm"
                       variant="primary"
                       onClick={() => handleOpenReturnModal(item)}
                       leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
                     >
-                      Intake Item
+                      Intake {getRemainingQuantity(item)} Remaining
                     </Button>
+                  ) : (
+                    <Badge variant="success" size="sm">Fully Processed</Badge>
                   )}
                 </div>
               </div>
@@ -259,7 +276,7 @@ export default function ProcessReturnPage({
               </span>
             )}
             <span className="text-[11px] text-zinc-400">
-              Max Quantity: {selectedItem?.quantity}
+              Max Quantity: {selectedRemainingQuantity}
             </span>
           </div>
 
@@ -277,9 +294,12 @@ export default function ProcessReturnPage({
             label="Quantity Being Returned"
             type="number"
             min={1}
-            max={selectedItem?.quantity || 1}
+            max={selectedRemainingQuantity}
             value={returnQty}
-            onChange={(e) => setReturnQty(parseInt(e.target.value, 10) || 1)}
+            onChange={(e) => {
+              const requested = parseInt(e.target.value, 10) || 1;
+              setReturnQty(Math.min(selectedRemainingQuantity, Math.max(1, requested)));
+            }}
           />
 
           <div className="flex justify-end gap-2 pt-2">

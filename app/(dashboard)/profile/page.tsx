@@ -6,13 +6,10 @@ import { useRouter } from 'next/navigation';
 import {
   User,
   Mail,
-  GraduationCap,
-  Calendar,
   Phone,
   ShieldCheck,
   LogOut,
   Save,
-  CheckCircle2,
 } from 'lucide-react';
 import { Input } from '@/src/components/ui/Input';
 import { Select } from '@/src/components/ui/Select';
@@ -28,19 +25,20 @@ export default function ProfilePage() {
   const { user, isAuthenticated, isAdmin, updateUser, logout } = useAuth();
   const toast = useToast();
 
-  const [formData, setFormData] = useState({
-    name: '',
-    department: 'Computer Science and Engineering',
-    year: '1',
-    phoneNo: '',
-    profileImg: '',
-  });
+  const [formData, setFormData] = useState(() => ({
+    name: user?.name || '',
+    department: user?.department || 'Computer Science and Engineering',
+    year: (user?.year || 1).toString(),
+    phoneNo: user?.phoneNo || '',
+    profileImg: user?.profileImg || '',
+  }));
 
   const [isLoading, setIsLoading] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   useEffect(() => {
-    if (user) {
+    if (!user) return;
+    const frame = window.requestAnimationFrame(() => {
       setFormData({
         name: user.name || '',
         department: user.department || 'Computer Science and Engineering',
@@ -48,7 +46,8 @@ export default function ProfilePage() {
         phoneNo: user.phoneNo || '',
         profileImg: user.profileImg || '',
       });
-    }
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [user]);
 
   const departments = [
@@ -80,8 +79,8 @@ export default function ProfilePage() {
 
       updateUser(updated);
       toast.success('Profile updated successfully!');
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to update profile.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update profile.');
     } finally {
       setIsLoading(false);
     }

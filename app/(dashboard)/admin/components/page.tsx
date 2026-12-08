@@ -1,16 +1,14 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
-  Package,
   Plus,
   Search,
   Barcode,
   Boxes,
   Trash2,
   Edit,
-  ExternalLink,
   Upload,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
@@ -29,21 +27,23 @@ export default function AdminComponentsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const fetchComponents = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const res = await componentsApi.listComponents({ search: search || undefined, limit: 100 });
-      if (res?.components) setComponents(res.components);
-    } catch {
-      // Fallback
-    } finally {
-      setIsLoading(false);
-    }
-  }, [search]);
-
   useEffect(() => {
-    fetchComponents();
-  }, [fetchComponents]);
+    let isActive = true;
+    componentsApi.listComponents({ search: search || undefined, limit: 100 })
+      .then((res) => {
+        if (isActive) setComponents(res?.components ?? []);
+      })
+      .catch((err: unknown) => {
+        if (isActive) toast.error(err instanceof Error ? err.message : 'Could not load components.');
+      })
+      .finally(() => {
+        if (isActive) setIsLoading(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [search, toast]);
 
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Are you sure you want to delete component "${name}"? This action is permanent.`)) {
@@ -55,8 +55,8 @@ export default function AdminComponentsPage() {
       await componentsApi.deleteComponent(id);
       toast.success(`Component "${name}" deleted.`);
       setComponents((prev) => prev.filter((c) => c.id !== id));
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to delete component.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete component.');
     } finally {
       setDeletingId(null);
     }
@@ -91,7 +91,10 @@ export default function AdminComponentsPage() {
       <Input
         placeholder="Search components by name..."
         value={search}
-        onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setIsLoading(true);
+              setSearch(e.target.value);
+            }}
         leftIcon={<Search className="w-4 h-4" />}
         className="bg-white dark:bg-zinc-900"
       />

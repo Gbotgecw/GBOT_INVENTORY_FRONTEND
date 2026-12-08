@@ -1,15 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
-  CalendarClock,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  ArrowRight,
   Handshake,
   User,
+  Clock,
+  Calendar,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -30,37 +27,40 @@ export default function AdminReservationsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  const fetchReservations = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const res = await reservationsApi.listReservations({
+  useEffect(() => {
+    let isActive = true;
+    reservationsApi.listReservations({
         status: (selectedStatus as ReservationStatus) || undefined,
         limit: 100,
+      })
+      .then((res) => {
+        if (isActive) setReservations(res?.reservations ?? []);
+      })
+      .catch((err: unknown) => {
+        if (isActive) {
+          toast.error(err instanceof Error ? err.message : 'Could not load reservations.');
+        }
+      })
+      .finally(() => {
+        if (isActive) setIsLoading(false);
       });
-      if (res?.reservations) {
-        setReservations(res.reservations as ReservationWithItemsDTO[]);
-      }
-    } catch {
-      // Fallback
-    } finally {
-      setIsLoading(false);
-    }
-  }, [selectedStatus]);
 
-  useEffect(() => {
-    fetchReservations();
-  }, [fetchReservations]);
+    return () => {
+      isActive = false;
+    };
+  }, [selectedStatus, toast]);
 
   const handleStatusChange = async (id: string, newStatus: ReservationStatus) => {
     setUpdatingId(id);
     try {
       await reservationsApi.updateReservationStatus(id, { reservationStatus: newStatus });
-      setReservations((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, reservationStatus: newStatus } : r))
+      setReservations((prev) => selectedStatus && selectedStatus !== newStatus
+        ? prev.filter((r) => r.id !== id)
+        : prev.map((r) => (r.id === id ? { ...r, reservationStatus: newStatus } : r))
       );
       toast.success(`Reservation status set to ${newStatus}`);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to update reservation status');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update reservation status');
     } finally {
       setUpdatingId(null);
     }
@@ -69,7 +69,9 @@ export default function AdminReservationsPage() {
   const statusFilters = [
     { value: '', label: 'All Requests' },
     { value: 'pending', label: 'Pending Holds' },
+    { value: 'partially_fulfilled', label: 'Partially Fulfilled' },
     { value: 'fulfilled', label: 'Fulfilled' },
+    { value: 'expired', label: 'Expired' },
     { value: 'cancelled', label: 'Cancelled' },
   ];
 
@@ -90,7 +92,12 @@ export default function AdminReservationsPage() {
           <button
             key={tab.value}
             type="button"
-            onClick={() => setSelectedStatus(tab.value)}
+            onClick={() => {
+              if (selectedStatus !== tab.value) {
+                setIsLoading(true);
+                setSelectedStatus(tab.value);
+              }
+            }}
             className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all ${
               selectedStatus === tab.value
                 ? 'bg-amber-600 text-white font-semibold shadow-xs'
@@ -135,8 +142,15 @@ export default function AdminReservationsPage() {
                 <div className="flex items-center gap-2 flex-wrap">
                   <StatusBadge status={res.reservationStatus} size="sm" />
                   <span className="text-xs text-zinc-400">
+                    <Calendar className="w-3.5 h-3.5 inline mr-1" />
                     Requested: {new Date(res.reservationDate).toLocaleDateString()}
                   </span>
+                  {res.expiresAt && (
+                    <span className="text-xs text-amber-600 dark:text-amber-400">
+                      <Clock className="w-3.5 h-3.5 inline mr-1" />
+                      Expires: {new Date(res.expiresAt).toLocaleString()}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -145,42 +159,50 @@ export default function AdminReservationsPage() {
                 <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
                   Requested Items
                 </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {res.items?.map((item) => (
-                    <div
-                      key={item.id}
-                      className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-100 dark:border-zinc-800 text-xs flex items-center justify-between"
-                    >
-                      <span className="font-semibold text-zinc-800 dark:text-zinc-200">
-                        {item.component?.name || `Component #${item.componentId.substring(0, 8)}`}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md bg-white dark:bg-zinc-700 font-bold text-[11px]">
-                        x{item.quantity}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                {res.items?.length ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {res.items.map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-100 dark:border-zinc-800 text-xs flex items-center justify-between"
+                      >
+                        <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+                          {item.componentName || item.component?.name || `Component #${item.componentId.substring(0, 8)}`}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-white dark:bg-zinc-700 font-bold text-[11px]">
+                          x{item.quantity}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-xs text-zinc-400 italic">No items were saved for this reservation.</span>
+                )}
               </div>
 
               {/* Admin Actions */}
               <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-zinc-400">Update Status:</span>
-                  <Select
-                    value={res.reservationStatus}
-                    onChange={(e) =>
-                      handleStatusChange(res.id, e.target.value as ReservationStatus)
-                    }
-                    className="h-8 min-h-[32px] text-xs py-0.5"
-                    disabled={updatingId === res.id}
-                  >
-                    <option value="pending">Pending</option>
-                    <option value="partially_fulfilled">Partially Fulfilled</option>
-                    <option value="fulfilled">Fulfilled</option>
-                    <option value="cancelled">Cancelled</option>
-                    <option value="expired">Expired</option>
-                  </Select>
-                </div>
+                {(res.reservationStatus === 'pending' || res.reservationStatus === 'partially_fulfilled') ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-zinc-400">Update Status:</span>
+                    <Select
+                      value={res.reservationStatus}
+                      onChange={(e) =>
+                        handleStatusChange(res.id, e.target.value as ReservationStatus)
+                      }
+                      className="h-8 min-h-[32px] text-xs py-0.5"
+                      disabled={updatingId === res.id}
+                    >
+                      <option value={res.reservationStatus}>
+                        {res.reservationStatus === 'pending' ? 'Pending' : 'Partially Fulfilled'}
+                      </option>
+                      <option value="cancelled">Cancelled</option>
+                      <option value="expired">Expired</option>
+                    </Select>
+                  </div>
+                ) : (
+                  <StatusBadge status={res.reservationStatus} size="sm" />
+                )}
 
                 {res.reservationStatus === 'pending' && (
                   <Link

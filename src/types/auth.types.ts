@@ -76,5 +76,6 @@ export interface ForgotPasswordPayload {
 
 export interface ResetPasswordPayload {
   accessToken: string;
+  refreshToken: string;
   newPassword: string;
 }

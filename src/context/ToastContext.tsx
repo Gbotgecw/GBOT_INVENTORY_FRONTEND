@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -97,11 +97,16 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 };
 
-export const useToast = () => {
+export const useToast = (): Omit<ToastContextType, 'toasts'> => {
   const context = useContext(ToastContext);
   if (!context) {
     throw new Error('useToast must be used within a ToastProvider');
   }
-  return context;
+
+  const { showToast, removeToast, success, error, warning, info } = context;
+  return useMemo(
+    () => ({ showToast, removeToast, success, error, warning, info }),
+    [showToast, removeToast, success, error, warning, info]
+  );
 };
 

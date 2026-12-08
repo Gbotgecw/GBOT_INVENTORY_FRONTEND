@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   CalendarClock,
@@ -8,8 +8,7 @@ import {
   XCircle,
   Clock,
   Calendar,
-  AlertCircle,
-  CheckCircle2,
+  Package,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -24,7 +23,7 @@ import { useToast } from '@/src/context/ToastContext';
 import { useAuth } from '@/src/context/AuthContext';
 
 export default function ReservationsPage() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading: isAuthLoading } = useAuth();
   const toast = useToast();
 
   const [reservations, setReservations] = useState<ReservationWithItemsDTO[]>([]);
@@ -32,27 +31,29 @@ export default function ReservationsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
-  const fetchReservations = useCallback(async () => {
-    if (!isAuthenticated) return;
-    setIsLoading(true);
-    try {
-      const res = await reservationsApi.listReservations({
+  useEffect(() => {
+    if (isAuthLoading || !isAuthenticated) return;
+    let isActive = true;
+    reservationsApi.listReservations({
         status: (selectedStatus as ReservationStatus) || undefined,
         limit: 50,
+      })
+      .then((res) => {
+        if (isActive) setReservations(res?.reservations ?? []);
+      })
+      .catch((err: unknown) => {
+        if (isActive) {
+          toast.error(err instanceof Error ? err.message : 'Could not load reservations.');
+        }
+      })
+      .finally(() => {
+        if (isActive) setIsLoading(false);
       });
-      if (res?.reservations) {
-        setReservations(res.reservations as ReservationWithItemsDTO[]);
-      }
-    } catch {
-      // Fallback
-    } finally {
-      setIsLoading(false);
-    }
-  }, [isAuthenticated, selectedStatus]);
 
-  useEffect(() => {
-    fetchReservations();
-  }, [fetchReservations]);
+    return () => {
+      isActive = false;
+    };
+  }, [isAuthenticated, isAuthLoading, selectedStatus, toast]);
 
   const handleCancel = async (id: string) => {
     if (!confirm('Are you sure you want to cancel this reservation? The reserved components will be returned to stock.')) {
@@ -63,11 +64,12 @@ export default function ReservationsPage() {
     try {
       await reservationsApi.cancelReservation(id);
       toast.success('Reservation cancelled successfully');
-      setReservations((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, reservationStatus: 'cancelled' } : r))
+      setReservations((prev) => selectedStatus && selectedStatus !== 'cancelled'
+        ? prev.filter((r) => r.id !== id)
+        : prev.map((r) => (r.id === id ? { ...r, reservationStatus: 'cancelled' } : r))
       );
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to cancel reservation');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to cancel reservation');
     } finally {
       setCancellingId(null);
     }
@@ -76,9 +78,12 @@ export default function ReservationsPage() {
   const statusFilters = [
     { value: '', label: 'All Requests' },
     { value: 'pending', label: 'Pending' },
+    { value: 'partially_fulfilled', label: 'Partially Fulfilled' },
     { value: 'fulfilled', label: 'Fulfilled' },
+    { value: 'expired', label: 'Expired' },
     { value: 'cancelled', label: 'Cancelled' },
   ];
+  const showLoading = isAuthLoading || (isAuthenticated && isLoading);
 
   return (
     <div className="flex flex-col gap-5 max-w-4xl mx-auto">
@@ -106,7 +111,12 @@ export default function ReservationsPage() {
           <button
             key={tab.value}
             type="button"
-            onClick={() => setSelectedStatus(tab.value)}
+            onClick={() => {
+              if (selectedStatus !== tab.value) {
+                setIsLoading(true);
+                setSelectedStatus(tab.value);
+              }
+            }}
             className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all ${
               selectedStatus === tab.value
                 ? 'bg-emerald-600 text-white font-semibold shadow-xs'
@@ -119,7 +129,7 @@ export default function ReservationsPage() {
       </div>
 
       {/* List */}
-      {isLoading ? (
+      {showLoading ? (
         <div className="flex flex-col gap-3">
           {[1, 2, 3].map((n) => (
             <Skeleton key={n} className="h-32 w-full rounded-2xl" />
@@ -160,7 +170,7 @@ export default function ReservationsPage() {
                   {res.expiresAt && (
                     <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
                       <Clock className="w-3.5 h-3.5" />
-                      Expires: {new Date(res.expiresAt).toLocaleDateString()}
+                      Expires: {new Date(res.expiresAt).toLocaleString()}
                     </span>
                   )}
                 </div>
@@ -172,23 +182,45 @@ export default function ReservationsPage() {
                   Reserved Items
                 </span>
                 {res.items && res.items.length > 0 ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2">
                     {res.items.map((item) => (
                       <div
                         key={item.id}
-                        className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-100 dark:border-zinc-800 text-xs flex items-center justify-between"
+                        className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-100 dark:border-zinc-800 flex items-center gap-3"
                       >
-                        <span className="font-medium text-zinc-800 dark:text-zinc-200">
-                          {item.component?.name || `Component #${item.componentId.substring(0, 8)}`}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md bg-white dark:bg-zinc-700 font-bold text-[11px]">
+                        {item.component?.imageUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={item.component.imageUrl}
+                            alt={item.component.name}
+                            className="w-16 h-16 rounded-lg object-cover bg-white dark:bg-zinc-900 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-16 h-16 rounded-lg bg-white dark:bg-zinc-900 text-zinc-400 flex items-center justify-center shrink-0">
+                            <Package className="w-6 h-6" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold text-sm text-zinc-800 dark:text-zinc-200">
+                            {item.component?.name || item.componentName || `Component #${item.componentId.substring(0, 8)}`}
+                          </p>
+                          {item.component?.description && (
+                            <p className="mt-1 text-xs text-zinc-500 line-clamp-2">
+                              {item.component.description}
+                            </p>
+                          )}
+                          <p className="mt-1 text-[11px] text-zinc-400">
+                            {item.component?.inventoryType === 'sticker_based' ? 'Individually tracked' : 'Quantity tracked'}
+                          </p>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-md bg-white dark:bg-zinc-700 font-bold text-xs shrink-0">
                           Qty: {item.quantity}
                         </span>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <span className="text-xs text-zinc-400 italic">Items loading...</span>
+                  <span className="text-xs text-zinc-400 italic">No items were saved for this reservation.</span>
                 )}
               </div>
 

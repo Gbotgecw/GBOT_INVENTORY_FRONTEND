@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { Users, Search, Mail, Phone, GraduationCap, Trash2 } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Search, Mail, Phone, GraduationCap, Trash2 } from 'lucide-react';
 import { Card } from '@/src/components/ui/Card';
 import { Input } from '@/src/components/ui/Input';
 import { Button } from '@/src/components/ui/Button';
@@ -17,21 +17,23 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchUsers = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const res = await usersApi.listUsers(1, 100);
-      if (res?.users) setUsers(res.users);
-    } catch {
-      // Fallback
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    fetchUsers();
-  }, [fetchUsers]);
+    let isActive = true;
+    usersApi.listUsers(1, 100)
+      .then((res) => {
+        if (isActive) setUsers(res?.users ?? []);
+      })
+      .catch((err: unknown) => {
+        if (isActive) toast.error(err instanceof Error ? err.message : 'Could not load users.');
+      })
+      .finally(() => {
+        if (isActive) setIsLoading(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [toast]);
 
   const filteredUsers = users.filter(
     (u) =>
@@ -49,8 +51,8 @@ export default function AdminUsersPage() {
       await usersApi.deleteUser(id);
       setUsers((prev) => prev.filter((u) => u.id !== id));
       toast.success(`User ${name} removed.`);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to delete user.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete user.');
     }
   };
 

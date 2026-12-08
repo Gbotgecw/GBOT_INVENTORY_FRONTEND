@@ -6,8 +6,6 @@ import {
   CheckCircle2,
   XCircle,
   Calendar,
-  Clock,
-  User,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -28,39 +26,48 @@ export default function AdminRenewalsPage() {
   // Approval modal state
   const [approvalTarget, setApprovalTarget] = useState<RenewalDTO | null>(null);
   const [newDueDate, setNewDueDate] = useState('');
+  const [minimumDueDate, setMinimumDueDate] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    // Default 7 days extension
-    const defaultDate = new Date();
-    defaultDate.setDate(defaultDate.getDate() + 7);
-    setNewDueDate(defaultDate.toISOString().split('T')[0]);
-  }, []);
+  const toDateInputValue = (date: Date) => {
+    const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+    return localDate.toISOString().slice(0, 10);
+  };
 
-  const loadData = async () => {
-    setIsLoading(true);
+  const openApproval = async (renewal: RenewalDTO) => {
     try {
-      // In the backend reference: GET /api/v1/renewals/borrow/:borrowId or list from borrows
-      // We can fetch active borrows and collect renewals, or use placeholder list
-      const borrowsRes = await borrowsApi.listBorrows({ limit: 50 });
-      if (borrowsRes?.borrows) {
-        const renewalPromises = borrowsRes.borrows.map((b) =>
-          renewalsApi.listRenewalsForBorrow(b.id).catch(() => [])
-        );
-        const results = await Promise.all(renewalPromises);
-        const flattened = results.flat();
-        setRenewals(flattened);
-      }
-    } catch {
-      // Fallback
-    } finally {
-      setIsLoading(false);
+      const borrow = await borrowsApi.getBorrow(renewal.borrowId);
+      const firstAllowedDate = new Date(borrow.dueDate);
+      firstAllowedDate.setDate(firstAllowedDate.getDate() + 1);
+      const suggestedDate = new Date(firstAllowedDate);
+      suggestedDate.setDate(suggestedDate.getDate() + 6);
+      setMinimumDueDate(toDateInputValue(firstAllowedDate));
+      setNewDueDate(toDateInputValue(suggestedDate));
+      setApprovalTarget(renewal);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not load the current borrow due date.');
     }
   };
 
   useEffect(() => {
-    loadData();
-  }, []);
+    let isActive = true;
+    renewalsApi.listRenewals()
+      .then((data) => {
+        if (isActive) setRenewals(data);
+      })
+      .catch((err: unknown) => {
+        if (isActive) {
+          toast.error(err instanceof Error ? err.message : 'Could not load renewal requests.');
+        }
+      })
+      .finally(() => {
+        if (isActive) setIsLoading(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [toast]);
 
   const handleApprove = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,12 +82,10 @@ export default function AdminRenewalsPage() {
       });
 
       toast.success('Renewal approved! Loan due date extended.');
-      setRenewals((prev) =>
-        prev.map((r) => (r.id === approvalTarget.id ? { ...r, renewalStatus: 'approved' } : r))
-      );
+      setRenewals((prev) => prev.filter((r) => r.id !== approvalTarget.id));
       setApprovalTarget(null);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to approve renewal');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to approve renewal');
     } finally {
       setIsSubmitting(false);
     }
@@ -91,11 +96,9 @@ export default function AdminRenewalsPage() {
     try {
       await renewalsApi.updateRenewal(id, { renewalStatus: 'rejected' });
       toast.success('Renewal request rejected');
-      setRenewals((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, renewalStatus: 'rejected' } : r))
-      );
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to reject renewal');
+      setRenewals((prev) => prev.filter((r) => r.id !== id));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to reject renewal');
     }
   };
 
@@ -147,7 +150,7 @@ export default function AdminRenewalsPage() {
                   <Button
                     size="sm"
                     variant="primary"
-                    onClick={() => setApprovalTarget(r)}
+                    onClick={() => openApproval(r)}
                     leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
                   >
                     Approve
@@ -183,6 +186,7 @@ export default function AdminRenewalsPage() {
             label="New Due Date"
             type="date"
             value={newDueDate}
+            min={minimumDueDate}
             onChange={(e) => setNewDueDate(e.target.value)}
             leftIcon={<Calendar className="w-4 h-4" />}
             required

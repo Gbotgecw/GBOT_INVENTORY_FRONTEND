@@ -11,6 +11,7 @@ export interface ComponentDTO {
   description: string | null;
   imageUrl: string | null;
   inventoryType: InventoryType;
+  availableQuantity?: number;
   createdAt: string;
   updatedAt: string;
   category?: CategoryDTO;

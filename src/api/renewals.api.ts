@@ -6,6 +6,10 @@ import {
 } from '../types/renewal.types';
 
 export const renewalsApi = {
+  async listRenewals(): Promise<RenewalDTO[]> {
+    return apiClient<RenewalDTO[]>('/renewals');
+  },
+
   async createRenewal(payload: CreateRenewalPayload): Promise<RenewalDTO> {
     return apiClient<RenewalDTO>('/renewals', {
       method: 'POST',

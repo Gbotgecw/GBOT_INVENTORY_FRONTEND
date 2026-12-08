@@ -109,8 +109,14 @@ export default function ImportComponentsPage() {
   useEffect(() => {
     const nextPreviews: Record<string, string> = {};
     for (const file of imageFiles) nextPreviews[file.name] = URL.createObjectURL(file);
-    setPreviews(nextPreviews);
-    return () => Object.values(nextPreviews).forEach((url) => URL.revokeObjectURL(url));
+    let isActive = true;
+    Promise.resolve().then(() => {
+      if (isActive) setPreviews(nextPreviews);
+    });
+    return () => {
+      isActive = false;
+      Object.values(nextPreviews).forEach((url) => URL.revokeObjectURL(url));
+    };
   }, [imageFiles]);
 
   const filesByName = useMemo(() => {

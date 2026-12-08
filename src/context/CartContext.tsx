@@ -22,22 +22,43 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 
 const STORAGE_KEY = 'gbot_reservation_cart';
 
+function isCartItem(value: unknown): value is CartItem {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Partial<CartItem>;
+  return (
+    typeof candidate.component === 'object' &&
+    candidate.component !== null &&
+    typeof candidate.component.id === 'string' &&
+    typeof candidate.component.name === 'string' &&
+    Number.isInteger(candidate.quantity) &&
+    (candidate.quantity ?? 0) > 0
+  );
+}
+
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [items, setItems] = useState<CartItem[]>([]);
   const [isInitialized, setIsInitialized] = useState(false);
 
   // Load from localStorage on mount
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        setItems(JSON.parse(stored));
+    let isActive = true;
+    Promise.resolve().then(() => {
+      if (!isActive) return;
+      try {
+        const stored = localStorage.getItem(STORAGE_KEY);
+        if (stored) {
+          const parsed: unknown = JSON.parse(stored);
+          if (Array.isArray(parsed)) setItems(parsed.filter(isCartItem));
+        }
+      } catch {
+        // Ignore unavailable storage and invalid cart data.
+      } finally {
+        setIsInitialized(true);
       }
-    } catch {
-      // Ignore parse errors
-    } finally {
-      setIsInitialized(true);
-    }
+    });
+    return () => {
+      isActive = false;
+    };
   }, []);
 
   // Save to localStorage on change

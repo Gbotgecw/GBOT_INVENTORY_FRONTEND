@@ -1,14 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
-  Handshake,
   Plus,
   RotateCcw,
-  Clock,
-  ShieldAlert,
-  ChevronRight,
   User,
 } from 'lucide-react';
 import { Button } from '../../../../src/components/ui/Button';
@@ -17,30 +13,34 @@ import { StatusBadge } from '../../../../src/components/common/StatusBadge';
 import { Skeleton } from '../../../../src/components/ui/Skeleton';
 import { borrowsApi } from '../../../../src/api/borrows.api';
 import { BorrowDTO, BorrowStatus } from '../../../../src/types/borrow.types';
+import { useToast } from '../../../../src/context/ToastContext';
 
 export default function AdminBorrowsPage() {
+  const toast = useToast();
   const [borrows, setBorrows] = useState<BorrowDTO[]>([]);
   const [selectedStatus, setSelectedStatus] = useState<string>('active');
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchBorrows = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const res = await borrowsApi.listBorrows({
+  useEffect(() => {
+    let isActive = true;
+    borrowsApi.listBorrows({
         status: (selectedStatus as BorrowStatus) || undefined,
         limit: 100,
+      })
+      .then((res) => {
+        if (isActive) setBorrows(res?.borrows as BorrowDTO[] ?? []);
+      })
+      .catch((err: unknown) => {
+        if (isActive) toast.error(err instanceof Error ? err.message : 'Could not load borrows.');
+      })
+      .finally(() => {
+        if (isActive) setIsLoading(false);
       });
-      if (res?.borrows) setBorrows(res.borrows as BorrowDTO[]);
-    } catch {
-      // Fallback
-    } finally {
-      setIsLoading(false);
-    }
-  }, [selectedStatus]);
 
-  useEffect(() => {
-    fetchBorrows();
-  }, [fetchBorrows]);
+    return () => {
+      isActive = false;
+    };
+  }, [selectedStatus, toast]);
 
   const statusFilters = [
     { value: '', label: 'All Borrows' },
@@ -75,7 +75,12 @@ export default function AdminBorrowsPage() {
           <button
             key={tab.value}
             type="button"
-            onClick={() => setSelectedStatus(tab.value)}
+            onClick={() => {
+              if (selectedStatus !== tab.value) {
+                setIsLoading(true);
+                setSelectedStatus(tab.value);
+              }
+            }}
             className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all ${
               selectedStatus === tab.value
                 ? 'bg-amber-600 text-white font-semibold shadow-xs'

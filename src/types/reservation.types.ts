@@ -1,6 +1,4 @@
 import { PaginationMeta } from './api.types';
-import { ComponentDTO } from './component.types';
-
 export type ReservationStatus =
   | 'pending'
   | 'partially_fulfilled'
@@ -27,8 +25,15 @@ export interface ReservationItemDTO {
   id: string;
   reservationId: string;
   componentId: string;
+  componentName?: string;
   quantity: number;
-  component?: ComponentDTO;
+  component?: {
+    id: string;
+    name: string;
+    description: string | null;
+    imageUrl: string | null;
+    inventoryType: 'sticker_based' | 'quantity_based';
+  } | null;
 }
 
 export interface ReservationWithItemsDTO extends ReservationDTO {
@@ -42,7 +47,6 @@ export interface CreateReservationItemPayload {
 
 export interface CreateReservationPayload {
   items: CreateReservationItemPayload[];
-  expiresAt?: string | null;
 }
 
 export interface UpdateReservationStatusPayload {
@@ -50,7 +54,7 @@ export interface UpdateReservationStatusPayload {
 }
 
 export interface PaginatedReservationsResponse {
-  reservations: ReservationWithItemsDTO[] | ReservationDTO[];
+  reservations: ReservationWithItemsDTO[];
   pagination: PaginationMeta;
 }
 

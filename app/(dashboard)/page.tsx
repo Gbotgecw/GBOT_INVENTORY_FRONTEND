@@ -6,7 +6,6 @@ import {
   Layers,
   CalendarClock,
   Handshake,
-  AlertCircle,
   Clock,
   ArrowRight,
   ShieldAlert,
@@ -37,44 +36,40 @@ export default function HomePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
-  const fetchData = async () => {
-    if (!isAuthenticated) {
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const [borrowsRes, reservationsRes] = await Promise.allSettled([
-        borrowsApi.listBorrows({ status: 'active', limit: 5 }),
-        reservationsApi.listReservations({ status: 'pending', limit: 5 }),
-      ]);
-
-      if (borrowsRes.status === 'fulfilled' && borrowsRes.value?.borrows) {
-        setBorrows(borrowsRes.value.borrows as BorrowWithItemsDTO[]);
-      }
-      if (reservationsRes.status === 'fulfilled' && reservationsRes.value?.reservations) {
-        setReservations(reservationsRes.value.reservations as ReservationWithItemsDTO[]);
-      }
-    } catch {
-      // Ignore initial load failure
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (!isAuthLoading) {
-      fetchData();
-    }
+    if (isAuthLoading || !isAuthenticated) return;
+    let isActive = true;
+    Promise.allSettled([
+      borrowsApi.listBorrows({ status: 'active', limit: 5 }),
+      reservationsApi.listReservations({ status: 'pending', limit: 5 }),
+    ])
+      .then(([borrowsRes, reservationsRes]) => {
+        if (!isActive) return;
+        if (borrowsRes.status === 'fulfilled') {
+          setBorrows(borrowsRes.value?.borrows as BorrowWithItemsDTO[] ?? []);
+        }
+        if (reservationsRes.status === 'fulfilled') {
+          setReservations(reservationsRes.value?.reservations as ReservationWithItemsDTO[] ?? []);
+        }
+      })
+      .finally(() => {
+        if (isActive) setIsLoading(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
   }, [isAuthenticated, isAuthLoading]);
+
+  const showLoading = isAuthLoading || (isAuthenticated && isLoading);
 
   const handleRequestRenewal = async (borrowId: string) => {
     setActionLoadingId(borrowId);
     try {
       await renewalsApi.createRenewal({ borrowId });
       toast.success('Renewal request submitted! Awaiting lab admin approval.');
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to submit renewal request.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to submit renewal request.');
     } finally {
       setActionLoadingId(null);
     }
@@ -86,8 +81,8 @@ export default function HomePage() {
       await reservationsApi.cancelReservation(reservationId);
       toast.success('Reservation cancelled and components released.');
       setReservations((prev) => prev.filter((r) => r.id !== reservationId));
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to cancel reservation.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to cancel reservation.');
     } finally {
       setActionLoadingId(null);
     }
@@ -199,7 +194,7 @@ export default function HomePage() {
           </Link>
         </div>
 
-        {isLoading ? (
+        {showLoading ? (
           <div className="flex flex-col gap-3">
             <Skeleton className="h-28 w-full" />
             <Skeleton className="h-28 w-full" />
@@ -317,7 +312,7 @@ export default function HomePage() {
           </Link>
         </div>
 
-        {isLoading ? (
+        {showLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : reservations.length === 0 ? (
           <Card className="p-5 text-center text-xs text-zinc-500 border-dashed">
@@ -338,7 +333,7 @@ export default function HomePage() {
                     </span>
                   </div>
                   <span className="text-xs text-zinc-600 dark:text-zinc-400">
-                    Expires: {res.expiresAt ? new Date(res.expiresAt).toLocaleDateString() : 'No expiry set'}
+                    Expires: {res.expiresAt ? new Date(res.expiresAt).toLocaleString() : 'No expiry set'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">

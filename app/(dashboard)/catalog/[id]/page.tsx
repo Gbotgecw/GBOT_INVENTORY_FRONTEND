@@ -7,12 +7,9 @@ import {
   Barcode,
   Boxes,
   ShoppingBag,
-  CheckCircle2,
-  AlertTriangle,
   Minus,
   Plus,
   Tag,
-  ShieldCheck,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -34,7 +31,7 @@ export default function ComponentDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
-  const { addItem, isInCart } = useCart();
+  const { addItem, isInCart, items: cartItems } = useCart();
   const toast = useToast();
 
   const [component, setComponent] = useState<ComponentDTO | null>(null);
@@ -57,8 +54,8 @@ export default function ComponentDetailPage({
           const inv = await componentsApi.getInventory(id);
           if (inv) setInventory(inv);
         }
-      } catch (err: any) {
-        toast.error(err.message || 'Failed to load component details');
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Failed to load component details');
       } finally {
         setIsLoading(false);
       }
@@ -91,14 +88,24 @@ export default function ComponentDetailPage({
 
   const isSticker = component.inventoryType === 'sticker_based';
   const workingInstancesCount = instances.filter((i) => i.conditionStatus === 'working').length;
-  const availableCount = isSticker ? workingInstancesCount : (inventory?.availableQuantity ?? 0);
+  const availableCount = isSticker
+    ? (component.availableQuantity ?? workingInstancesCount)
+    : (inventory?.availableQuantity ?? 0);
+  const quantityInBasket = cartItems.find((item) => item.component.id === component.id)?.quantity ?? 0;
+  const remainingCount = Math.max(0, availableCount - quantityInBasket);
 
   const handleAddToCart = () => {
-    if (quantity > availableCount && availableCount > 0) {
-      toast.warning(`Only ${availableCount} items currently available in lab stock.`);
+    if (remainingCount === 0) {
+      toast.warning('No additional units are available to add to your reservation basket.');
+      return;
     }
-    addItem(component, quantity);
-    toast.success(`Added ${quantity} ${component.name} to reservation basket!`);
+    const quantityToAdd = Math.min(quantity, remainingCount);
+    addItem(component, quantityToAdd);
+    if (quantityToAdd < quantity) {
+      toast.warning(`Added ${quantityToAdd}; only ${remainingCount} additional units are available.`);
+      return;
+    }
+    toast.success(`Added ${quantityToAdd} ${component.name} to reservation basket!`);
   };
 
   return (
@@ -175,6 +182,7 @@ export default function ComponentDetailPage({
               <button
                 type="button"
                 onClick={() => setQuantity((q) => q + 1)}
+                disabled={quantity >= Math.max(remainingCount, 1)}
                 className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-600 hover:bg-white dark:hover:bg-zinc-800"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -186,6 +194,7 @@ export default function ComponentDetailPage({
             size="md"
             variant="primary"
             onClick={handleAddToCart}
+            disabled={remainingCount === 0}
             leftIcon={<ShoppingBag className="w-4 h-4" />}
             className="sm:w-auto w-full"
           >

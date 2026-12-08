@@ -15,7 +15,7 @@ export interface BorrowDTO {
   borrowStatus: BorrowStatus;
   createdAt: string;
   updatedAt: string;
-  user?: UserDTO;
+  user?: Pick<UserDTO, 'name' | 'email' | 'department'> | null;
 }
 
 export interface BorrowItemDTO {
@@ -24,7 +24,7 @@ export interface BorrowItemDTO {
   componentId: string;
   componentInstanceId: string | null;
   quantity: number;
-  component?: ComponentDTO;
+  component?: Pick<ComponentDTO, 'id' | 'name'> | null;
   instance?: ComponentInstanceDTO;
   returnedQuantity?: number;
 }
@@ -67,7 +67,7 @@ export interface CreateReturnPayload {
 }
 
 export interface PaginatedBorrowsResponse {
-  borrows: BorrowDTO[] | BorrowWithItemsDTO[];
+  borrows: BorrowWithItemsDTO[];
   pagination: PaginationMeta;
 }
 

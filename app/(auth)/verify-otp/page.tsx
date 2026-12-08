@@ -25,7 +25,9 @@ function VerifyOtpContent() {
 
   useEffect(() => {
     const qAdmission = searchParams.get('admissionNumber');
-    if (qAdmission) setAdmissionNumber(qAdmission);
+    if (!qAdmission) return;
+    const frame = window.requestAnimationFrame(() => setAdmissionNumber(qAdmission));
+    return () => window.cancelAnimationFrame(frame);
   }, [searchParams]);
 
   useEffect(() => {

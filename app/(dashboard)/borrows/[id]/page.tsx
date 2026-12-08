@@ -8,9 +8,6 @@ import {
   Clock,
   Repeat,
   RotateCcw,
-  ShieldCheck,
-  CheckCircle2,
-  AlertTriangle,
   Package,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
@@ -54,8 +51,8 @@ export default function BorrowDetailPage({
         if (borrowData.status === 'fulfilled') setBorrow(borrowData.value);
         if (returnsData.status === 'fulfilled') setReturns(returnsData.value);
         if (renewalsData.status === 'fulfilled') setRenewals(renewalsData.value);
-      } catch (err: any) {
-        toast.error(err.message || 'Failed to load borrow details');
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Failed to load borrow details');
       } finally {
         setIsLoading(false);
       }
@@ -70,8 +67,8 @@ export default function BorrowDetailPage({
       const renewal = await renewalsApi.createRenewal({ borrowId: id });
       toast.success('Renewal requested! Awaiting admin approval.');
       setRenewals((prev) => [renewal, ...prev]);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to request renewal');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to request renewal');
     } finally {
       setIsRenewing(false);
     }

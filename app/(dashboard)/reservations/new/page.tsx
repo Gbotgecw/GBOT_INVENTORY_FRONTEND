@@ -11,11 +11,9 @@ import {
   Calendar,
   ArrowRight,
   ArrowLeft,
-  CheckCircle2,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
-import { Input } from '@/src/components/ui/Input';
 import { useCart } from '@/src/context/CartContext';
 import { useAuth } from '@/src/context/AuthContext';
 import { useToast } from '@/src/context/ToastContext';
@@ -28,12 +26,6 @@ export default function NewReservationPage() {
   const { isAuthenticated } = useAuth();
   const toast = useToast();
 
-  // Default expiration: 3 days from now
-  const defaultExpiry = new Date();
-  defaultExpiry.setDate(defaultExpiry.getDate() + 3);
-  const defaultExpiryStr = defaultExpiry.toISOString().split('T')[0];
-
-  const [expiresAt, setExpiresAt] = useState<string>(defaultExpiryStr);
   const [isLoading, setIsLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -57,11 +49,8 @@ export default function NewReservationPage() {
         quantity: i.quantity,
       }));
 
-      const expiryIso = expiresAt ? new Date(`${expiresAt}T18:00:00.000Z`).toISOString() : undefined;
-
       await reservationsApi.createReservation({
         items: payloadItems,
-        expiresAt: expiryIso,
       });
 
       clearCart();
@@ -166,22 +155,15 @@ export default function NewReservationPage() {
           ))}
         </div>
 
-        {/* Expiration Settings */}
+        {/* One-month hold */}
         <Card className="p-5 flex flex-col gap-3">
-          <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-            Pickup & Expiry Preference
+          <h2 className="flex items-center gap-2 text-sm font-bold text-zinc-900 dark:text-zinc-100">
+            <Calendar className="w-4 h-4 text-emerald-600" />
+            One-month reservation hold
           </h2>
           <p className="text-xs text-zinc-500">
-            Reservations are automatically released back into inventory if not collected before expiration.
+            Your reservation expires one month after submission. If it is not collected by then, the held stock is automatically released.
           </p>
-
-          <Input
-            label="Hold Reservation Until (Expires At)"
-            type="date"
-            value={expiresAt}
-            onChange={(e) => setExpiresAt(e.target.value)}
-            leftIcon={<Calendar className="w-4 h-4" />}
-          />
         </Card>
 
         {/* Submit */}

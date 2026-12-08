@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
-import { Camera, Scan, QrCode, Check } from 'lucide-react';
+import { Scan, QrCode, Check } from 'lucide-react';
 
 export interface BarcodeScannerProps {
   isOpen: boolean;

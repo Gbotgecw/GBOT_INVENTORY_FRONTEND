@@ -1,15 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Handshake,
-  Clock,
-  Calendar,
   Repeat,
   ChevronRight,
   ShieldAlert,
-  Search,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Card } from '@/src/components/ui/Card';
@@ -22,7 +19,7 @@ import { useToast } from '@/src/context/ToastContext';
 import { useAuth } from '@/src/context/AuthContext';
 
 export default function BorrowsPage() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading: isAuthLoading } = useAuth();
   const toast = useToast();
 
   const [borrows, setBorrows] = useState<BorrowWithItemsDTO[]>([]);
@@ -30,35 +27,37 @@ export default function BorrowsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [renewingId, setRenewingId] = useState<string | null>(null);
 
-  const fetchBorrows = useCallback(async () => {
-    if (!isAuthenticated) return;
-    setIsLoading(true);
-    try {
-      const res = await borrowsApi.listBorrows({
+  useEffect(() => {
+    if (isAuthLoading || !isAuthenticated) return;
+    let isActive = true;
+    borrowsApi.listBorrows({
         status: (selectedStatus as BorrowStatus) || undefined,
         limit: 50,
+      })
+      .then((res) => {
+        if (isActive) setBorrows(res?.borrows ?? []);
+      })
+      .catch((err: unknown) => {
+        if (isActive) {
+          toast.error(err instanceof Error ? err.message : 'Could not load borrows.');
+        }
+      })
+      .finally(() => {
+        if (isActive) setIsLoading(false);
       });
-      if (res?.borrows) {
-        setBorrows(res.borrows as BorrowWithItemsDTO[]);
-      }
-    } catch {
-      // Fallback
-    } finally {
-      setIsLoading(false);
-    }
-  }, [isAuthenticated, selectedStatus]);
 
-  useEffect(() => {
-    fetchBorrows();
-  }, [fetchBorrows]);
+    return () => {
+      isActive = false;
+    };
+  }, [isAuthenticated, isAuthLoading, selectedStatus, toast]);
 
   const handleRenewal = async (borrowId: string) => {
     setRenewingId(borrowId);
     try {
       await renewalsApi.createRenewal({ borrowId });
       toast.success('Renewal requested! The lab admin will review your due date extension.');
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to submit renewal request.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to submit renewal request.');
     } finally {
       setRenewingId(null);
     }
@@ -74,9 +73,11 @@ export default function BorrowsPage() {
   const statusFilters = [
     { value: '', label: 'All Borrows' },
     { value: 'active', label: 'Active' },
+    { value: 'partially_returned', label: 'Partially Returned' },
     { value: 'overdue', label: 'Overdue' },
     { value: 'fully_returned', label: 'Fully Returned' },
   ];
+  const showLoading = isAuthLoading || (isAuthenticated && isLoading);
 
   return (
     <div className="flex flex-col gap-5 max-w-4xl mx-auto">
@@ -96,7 +97,12 @@ export default function BorrowsPage() {
           <button
             key={tab.value}
             type="button"
-            onClick={() => setSelectedStatus(tab.value)}
+            onClick={() => {
+              if (selectedStatus !== tab.value) {
+                setIsLoading(true);
+                setSelectedStatus(tab.value);
+              }
+            }}
             className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all ${
               selectedStatus === tab.value
                 ? 'bg-emerald-600 text-white font-semibold shadow-xs'
@@ -109,7 +115,7 @@ export default function BorrowsPage() {
       </div>
 
       {/* List */}
-      {isLoading ? (
+      {showLoading ? (
         <div className="flex flex-col gap-3">
           {[1, 2, 3].map((n) => (
             <Skeleton key={n} className="h-32 w-full rounded-2xl" />

@@ -9,6 +9,7 @@ import { Button } from '@/src/components/ui/Button';
 import { useAuth } from '@/src/context/AuthContext';
 import { useToast } from '@/src/context/ToastContext';
 import { ApiError } from '@/src/types/api.types';
+import { isAdminAccessToken } from '@/src/utils/auth-session';
 
 type LoginMode = 'email' | 'admission';
 
@@ -54,13 +55,16 @@ export default function LoginPage() {
     setErrors({});
 
     try {
+      let accessToken: string;
       if (loginMode === 'email') {
-        await login({ email: email.trim(), password });
+        const result = await login({ email: email.trim(), password });
+        accessToken = result.session.accessToken;
       } else {
-        await login({ admissionNumber: admissionNumber.trim().toUpperCase(), password });
+        const result = await login({ admissionNumber: admissionNumber.trim().toUpperCase(), password });
+        accessToken = result.session.accessToken;
       }
       toast.success('Welcome back!');
-      router.push('/');
+      router.push(isAdminAccessToken(accessToken) ? '/admin' : '/');
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.validationErrors && Object.keys(err.validationErrors).length > 0) {

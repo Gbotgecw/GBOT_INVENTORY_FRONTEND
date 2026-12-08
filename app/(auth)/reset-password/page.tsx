@@ -7,35 +7,50 @@ import { Lock, CheckCircle2 } from 'lucide-react';
 import { Input } from '@/src/components/ui/Input';
 import { Button } from '@/src/components/ui/Button';
 import { authApi } from '@/src/api/auth.api';
+import { useAuth } from '@/src/context/AuthContext';
 import { useToast } from '@/src/context/ToastContext';
 import { ApiError } from '@/src/types/api.types';
 
 function ResetPasswordContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { clearLocalSession } = useAuth();
   const toast = useToast();
 
   const [accessToken, setAccessToken] = useState('');
+  const [refreshToken, setRefreshToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isRecoveryLinkValid, setIsRecoveryLinkValid] = useState(false);
 
   useEffect(() => {
-    // Check URL query param or hash fragment (Supabase reset link contains access_token)
-    const token = searchParams.get('token') || searchParams.get('access_token');
-    if (token) {
-      setAccessToken(token);
-    } else if (typeof window !== 'undefined' && window.location.hash) {
-      const hashParams = new URLSearchParams(window.location.hash.substring(1));
-      const hashToken = hashParams.get('access_token');
-      if (hashToken) setAccessToken(hashToken);
-    }
+    // Supabase returns the recovery session in the URL fragment after the
+    // email link is verified. Keep it in memory and never persist it locally.
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const type = searchParams.get('type') || hashParams.get('type');
+    const nextAccessToken = searchParams.get('access_token') || hashParams.get('access_token');
+    const nextRefreshToken = searchParams.get('refresh_token') || hashParams.get('refresh_token');
+
+    const frame = window.requestAnimationFrame(() => {
+      if (type !== 'recovery' || !nextAccessToken || !nextRefreshToken) {
+        setAccessToken('');
+        setRefreshToken('');
+        setIsRecoveryLinkValid(false);
+        return;
+      }
+
+      setAccessToken(nextAccessToken);
+      setRefreshToken(nextRefreshToken);
+      setIsRecoveryLinkValid(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [searchParams]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!accessToken) {
-      toast.error('Recovery token is missing. Please use the link sent to your email.');
+    if (!isRecoveryLinkValid || !accessToken || !refreshToken) {
+      toast.error('This password reset link is invalid or expired. Please request a new one.');
       return;
     }
     if (newPassword.length < 6) {
@@ -49,7 +64,9 @@ function ResetPasswordContent() {
 
     setIsLoading(true);
     try {
-      await authApi.resetPassword({ accessToken, newPassword });
+      await authApi.resetPassword({ accessToken, refreshToken, newPassword });
+      window.history.replaceState(null, '', window.location.pathname);
+      clearLocalSession();
       toast.success('Password updated successfully! Please sign in with your new password.');
       router.push('/login');
     } catch (err) {
@@ -70,47 +87,50 @@ function ResetPasswordContent() {
         <p className="text-xs text-zinc-500">Create a secure password for your college account</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        {!accessToken && (
+      {isRecoveryLinkValid ? (
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           <Input
-            label="Recovery Access Token"
-            type="text"
-            placeholder="Paste token from email link"
-            value={accessToken}
-            onChange={(e) => setAccessToken(e.target.value)}
+            label="New Password"
+            type="password"
+            placeholder="Min 6 characters"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            leftIcon={<Lock className="w-4 h-4" />}
+            autoComplete="new-password"
+            autoFocus
           />
-        )}
 
-        <Input
-          label="New Password"
-          type="password"
-          placeholder="Min 6 characters"
-          value={newPassword}
-          onChange={(e) => setNewPassword(e.target.value)}
-          leftIcon={<Lock className="w-4 h-4" />}
-          autoFocus
-        />
+          <Input
+            label="Confirm New Password"
+            type="password"
+            placeholder="Repeat new password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            leftIcon={<Lock className="w-4 h-4" />}
+            autoComplete="new-password"
+          />
 
-        <Input
-          label="Confirm New Password"
-          type="password"
-          placeholder="Repeat new password"
-          value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
-          leftIcon={<Lock className="w-4 h-4" />}
-        />
+          <Button type="submit" variant="primary" isLoading={isLoading} className="w-full mt-1">
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Update Password</span>
+          </Button>
 
-        <Button type="submit" variant="primary" isLoading={isLoading} className="w-full mt-1">
-          <CheckCircle2 className="w-4 h-4" />
-          <span>Update Password</span>
-        </Button>
-
-        <div className="pt-2 text-center text-xs text-zinc-500">
-          <Link href="/login" className="font-semibold text-emerald-600 hover:underline">
-            Back to Sign In
+          <div className="pt-2 text-center text-xs text-zinc-500">
+            <Link href="/login" className="font-semibold text-emerald-600 hover:underline">
+              Back to Sign In
+            </Link>
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-col items-center text-center gap-3 py-2">
+          <p className="text-sm text-zinc-600 dark:text-zinc-300">
+            This reset link is missing, invalid, or expired. Request a new link to continue.
+          </p>
+          <Link href="/forgot-password" className="text-xs font-semibold text-emerald-600 hover:underline">
+            Request a new reset link
           </Link>
         </div>
-      </form>
+      )}
     </div>
   );
 }

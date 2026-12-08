@@ -5,13 +5,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   ShieldAlert,
-  ShieldCheck,
-  Package,
-  FolderTree,
-  CalendarClock,
-  Handshake,
-  Repeat,
-  Users,
 } from 'lucide-react';
 import { useAuth } from '@/src/context/AuthContext';
 import { Button } from '@/src/components/ui/Button';

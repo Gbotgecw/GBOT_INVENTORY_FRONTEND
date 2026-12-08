@@ -3,16 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
-  ShieldCheck,
   Package,
-  Handshake,
   CalendarClock,
   Repeat,
   AlertTriangle,
   Plus,
-  ArrowRight,
   RotateCcw,
-  CheckCircle2,
 } from 'lucide-react';
 import { Card } from '@/src/components/ui/Card';
 import { Button } from '@/src/components/ui/Button';
@@ -284,7 +280,7 @@ export default function AdminHubPage() {
                       Req ID: {r.id.substring(0, 8)}...
                     </span>
                     <span className="text-[11px] text-zinc-500">
-                      Expires: {r.expiresAt ? new Date(r.expiresAt).toLocaleDateString() : 'N/A'}
+                      Expires: {r.expiresAt ? new Date(r.expiresAt).toLocaleString() : 'N/A'}
                     </span>
                   </div>
                   <Link href={`/admin/borrows/new?reservationId=${r.id}&userId=${r.userId}`}>

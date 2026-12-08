@@ -14,6 +14,7 @@ import {
 
 import { authApi } from '../api/auth.api';
 import { usersApi } from '../api/users.api';
+import { isAdminAccessToken } from '../utils/auth-session';
 import {
   getAccessToken,
   getRefreshToken,
@@ -35,6 +36,7 @@ interface AuthContextType {
   resendRegistrationOtp: (admissionNumber: string) => Promise<void>;
   verifyOtp: (payload: VerifyOtpPayload) => Promise<AuthResponseDTO>;
   resendOtp: (admissionNumber: string) => Promise<void>;
+  clearLocalSession: () => void;
   logout: () => Promise<void>;
   refreshSession: () => Promise<boolean>;
 
@@ -42,24 +44,6 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-// Helper to decode JWT payload safely
-function parseJwtPayload(token: string): { app_metadata?: { role?: string } } | null {
-  try {
-    const base64Url = token.split('.')[1];
-    if (!base64Url) return null;
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    );
-    return JSON.parse(jsonPayload) as { app_metadata?: { role?: string } };
-  } catch {
-    return null;
-  }
-}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserDTO | null>(() => {
@@ -87,11 +71,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const checkIsAdmin = (tok: string | null): boolean => {
     // Profile data is cached in localStorage and user_metadata is user-editable.
     // Only the server-controlled app_metadata claim can identify an admin.
-    if (tok) {
-      const payload = parseJwtPayload(tok);
-      return payload?.app_metadata?.role === 'admin';
-    }
-    return false;
+    return isAdminAccessToken(tok);
   };
 
   const isAdmin = checkIsAdmin(token);
@@ -193,18 +173,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await authApi.resendOtp({ admissionNumber });
   }, []);
 
+  const clearLocalSession = useCallback((): void => {
+    setUser(null);
+    setTokenState(null);
+    clearTokens();
+  }, []);
 
   const logout = useCallback(async (): Promise<void> => {
     setIsLoading(true);
     try {
       await authApi.logout();
     } finally {
-      setUser(null);
-      setTokenState(null);
-      clearTokens();
+      clearLocalSession();
       setIsLoading(false);
     }
-  }, []);
+  }, [clearLocalSession]);
 
   const refreshSession = useCallback(async (): Promise<boolean> => {
     try {
@@ -250,6 +233,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         resendRegistrationOtp,
         verifyOtp,
         resendOtp,
+        clearLocalSession,
         logout,
         refreshSession,
         updateUser,

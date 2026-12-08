@@ -6,14 +6,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
   Handshake,
-  Plus,
   Trash2,
   Calendar,
-  User,
   Barcode,
   Boxes,
   Scan,
-  CheckCircle2,
 } from 'lucide-react';
 import { Button } from '../../../../../src/components/ui/Button';
 import { Card } from '../../../../../src/components/ui/Card';
@@ -23,6 +20,7 @@ import { BarcodeScanner } from '../../../../../src/components/common/BarcodeScan
 import { usersApi } from '../../../../../src/api/users.api';
 import { componentsApi } from '../../../../../src/api/components.api';
 import { borrowsApi } from '../../../../../src/api/borrows.api';
+import { reservationsApi } from '../../../../../src/api/reservations.api';
 import { UserDTO } from '../../../../../src/types/user.types';
 import { ComponentDTO, ComponentInstanceDTO } from '../../../../../src/types/component.types';
 import { useToast } from '../../../../../src/context/ToastContext';
@@ -36,6 +34,13 @@ interface IssueItemRow {
   availableInstances?: ComponentInstanceDTO[];
 }
 
+function toDateInputValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 function NewBorrowContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -46,10 +51,12 @@ function NewBorrowContent() {
   const [userId, setUserId] = useState(searchParams.get('userId') || '');
   const [reservationId, setReservationId] = useState(searchParams.get('reservationId') || '');
 
-  // Default dueDate 14 days ahead
-  const defaultDueDate = new Date();
-  defaultDueDate.setDate(defaultDueDate.getDate() + 14);
-  const [dueDate, setDueDate] = useState(defaultDueDate.toISOString().split('T')[0]);
+  // Default due date is 14 calendar days ahead in the user's local timezone.
+  const [dueDate, setDueDate] = useState(() => {
+    const defaultDueDate = new Date();
+    defaultDueDate.setDate(defaultDueDate.getDate() + 14);
+    return toDateInputValue(defaultDueDate);
+  });
 
   const [items, setItems] = useState<IssueItemRow[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -65,8 +72,8 @@ function NewBorrowContent() {
 
         if (usersRes.status === 'fulfilled' && usersRes.value?.users) {
           setUsers(usersRes.value.users);
-          if (!userId && usersRes.value.users.length > 0) {
-            setUserId(usersRes.value.users[0].id);
+          if (usersRes.value.users.length > 0) {
+            setUserId((current) => current || usersRes.value.users[0].id);
           }
         }
 
@@ -78,7 +85,61 @@ function NewBorrowContent() {
       }
     }
     loadData();
-  }, [userId]);
+  }, []);
+
+  // When an admin starts from a reservation, preload its exact items so the
+  // checkout matches the reservation required by the backend.
+  useEffect(() => {
+    if (!reservationId || components.length === 0) return;
+    let cancelled = false;
+
+    async function loadReservationItems() {
+      try {
+        const reservation = await reservationsApi.getReservation(reservationId);
+        const rows: (IssueItemRow[] | null)[] = await Promise.all(reservation.items.map(async (item) => {
+          const component = components.find((entry) => entry.id === item.componentId);
+          const inventoryType = item.component?.inventoryType ?? component?.inventoryType;
+          if (!inventoryType) return null;
+
+          let availableInstances: ComponentInstanceDTO[] = [];
+          if (inventoryType === 'sticker_based') {
+            try {
+              availableInstances = (await componentsApi.listInstances(item.componentId))
+                .filter((instance) => instance.conditionStatus === 'working');
+            } catch {
+              // The submit action will show the backend error if instance data is unavailable.
+            }
+          }
+
+          const baseRow = {
+            componentId: item.componentId,
+            inventoryType,
+            availableInstances,
+          };
+          if (inventoryType === 'sticker_based') {
+            return Array.from({ length: item.quantity }, () => ({
+              ...baseRow,
+              quantity: 1,
+            } satisfies IssueItemRow));
+          }
+          return [{ ...baseRow, quantity: item.quantity } satisfies IssueItemRow];
+        }));
+
+        if (cancelled) return;
+        setUserId(reservation.userId);
+        setItems(rows.flatMap((row) => row ?? []));
+      } catch (err) {
+        if (!cancelled) {
+          toast.error(err instanceof Error ? err.message : 'Could not load reservation items.');
+        }
+      }
+    }
+
+    loadReservationItems();
+    return () => {
+      cancelled = true;
+    };
+  }, [reservationId, components, toast]);
 
   const handleAddComponentRow = async (componentId: string) => {
     const comp = components.find((c) => c.id === componentId);
@@ -94,13 +155,17 @@ function NewBorrowContent() {
       }
     }
 
+    const defaultInstance = availableInstances.find(
+      (instance) => !items.some((item) => item.componentInstanceId === instance.id)
+    );
+
     setItems((prev) => [
       ...prev,
       {
         componentId: comp.id,
         inventoryType: comp.inventoryType,
         quantity: 1,
-        componentInstanceId: availableInstances[0]?.id || undefined,
+        componentInstanceId: defaultInstance?.id,
         availableInstances,
       },
     ]);
@@ -127,6 +192,13 @@ function NewBorrowContent() {
         return;
       }
     }
+    const selectedInstanceIds = items
+      .filter((item) => item.inventoryType === 'sticker_based')
+      .map((item) => item.componentInstanceId);
+    if (new Set(selectedInstanceIds).size !== selectedInstanceIds.length) {
+      toast.error('Each sticker unit can only be selected once.');
+      return;
+    }
 
     setIsLoading(true);
     try {
@@ -138,7 +210,7 @@ function NewBorrowContent() {
         dueDate: dueDateIso,
         items: items.map((i) => ({
           componentId: i.componentId,
-          componentInstanceId: i.componentInstanceId || null,
+          ...(i.componentInstanceId ? { componentInstanceId: i.componentInstanceId } : {}),
           quantity: Number(i.quantity),
         })),
       });
@@ -183,6 +255,7 @@ function NewBorrowContent() {
               label="Borrowing Student"
               value={userId}
               onChange={(e) => setUserId(e.target.value)}
+              disabled={Boolean(reservationId)}
             >
               {users.map((u) => (
                 <option key={u.id} value={u.id}>
@@ -194,6 +267,7 @@ function NewBorrowContent() {
             <Input
               label="Return Due Date"
               type="date"
+              min={toDateInputValue(new Date())}
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
               leftIcon={<Calendar className="w-4 h-4" />}
@@ -222,6 +296,7 @@ function NewBorrowContent() {
               <select
                 id="component-picker-select"
                 defaultValue=""
+                disabled={Boolean(reservationId)}
                 onChange={(e) => {
                   if (e.target.value) {
                     handleAddComponentRow(e.target.value);
@@ -255,6 +330,9 @@ function NewBorrowContent() {
             ) : (
               items.map((row, idx) => {
                 const comp = components.find((c) => c.id === row.componentId);
+                const selectedElsewhere = new Set(items.flatMap((item, itemIndex) =>
+                  itemIndex !== idx && item.componentInstanceId ? [item.componentInstanceId] : []
+                ));
 
                 return (
                   <div
@@ -295,7 +373,9 @@ function NewBorrowContent() {
                             className="h-9 min-h-[36px] text-xs py-1 w-44"
                           >
                             <option value="" disabled>Select Sticker...</option>
-                            {row.availableInstances?.map((inst) => (
+                            {row.availableInstances?.filter((inst) =>
+                              !selectedElsewhere.has(inst.id) || inst.id === row.componentInstanceId
+                            ).map((inst) => (
                               <option key={inst.id} value={inst.id}>
                                 {inst.stickerCode} (Working)
                               </option>
@@ -319,6 +399,7 @@ function NewBorrowContent() {
                             type="number"
                             min={1}
                             value={row.quantity}
+                            disabled={Boolean(reservationId)}
                             onChange={(e) => {
                               const val = parseInt(e.target.value, 10) || 1;
                               setItems((prev) =>
@@ -334,8 +415,9 @@ function NewBorrowContent() {
 
                       <button
                         type="button"
+                        disabled={Boolean(reservationId)}
                         onClick={() => handleRemoveRow(idx)}
-                        className="p-1.5 text-zinc-400 hover:text-rose-600 rounded-lg"
+                        className="p-1.5 text-zinc-400 hover:text-rose-600 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
